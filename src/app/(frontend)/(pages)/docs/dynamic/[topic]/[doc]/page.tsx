@@ -5,9 +5,10 @@ import { Banner } from '@components/Banner'
 import { RenderDocs } from '@components/RenderDocs'
 import config from '@payload-config'
 import { sanitizeServerEditorConfig } from '@payloadcms/richtext-lexical'
+import { isAdminUser } from '@root/access/isAdmin'
 import { contentLexicalEditorFeatures } from '@root/collections/Docs'
 import { mdxToLexical } from '@root/collections/Docs/mdxToLexical'
-import { fetchDocs } from '@root/scripts/fetchDocs'
+import { fetchDocs, isPayloadBranch } from '@root/scripts/fetchDocs'
 import { headers } from 'next/headers'
 import { notFound } from 'next/navigation'
 import { getPayload, type RequiredDataFromCollectionSlug } from 'payload'
@@ -23,7 +24,7 @@ export default async function DocsPage(args: {
     branch: string
   }>
 }) {
-  await headers()
+  const requestHeaders = await headers()
   const { params, searchParams } = args
   const { doc: docSlug, topic: topicSlug } = await params
   const { branch } = await searchParams
@@ -32,9 +33,15 @@ export default async function DocsPage(args: {
     notFound()
   }
 
-  const topicGroups = await fetchDocs({ ref: branch, version: 'v3' })
-
   const payload = await getPayload({ config })
+
+  // Branch previews are admin-only.
+  const { user } = await payload.auth({ headers: requestHeaders })
+  if (!isAdminUser(user) || !(await isPayloadBranch(branch))) {
+    notFound()
+  }
+
+  const topicGroups = await fetchDocs({ ref: branch, version: 'v3' })
 
   let curTopic: null | Topic = null
   let curTopicGroup: any = null

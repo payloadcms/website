@@ -159,7 +159,7 @@ export const syncDocs: PayloadHandler = async (req) => {
       )
     }
     try {
-      // fetchDocs uses module-level source context, so keep these calls sequential.
+      // Sequential to keep the GitHub API request burst small.
       const allV4Docs = await fetchDocs({ ref: versionToBranch.v4, version: 'v4' })
       const allV3Docs = await fetchDocs({ ref: versionToBranch.v3, version: 'v3' })
       const allV2Docs = await fetchDocs({ ref: versionToBranch.v2, version: 'v2' })

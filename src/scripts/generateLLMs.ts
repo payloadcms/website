@@ -237,7 +237,7 @@ async function generateLLMs() {
 
   const generated = new Map<DocsVersion, Awaited<ReturnType<typeof generateVersion>>>()
 
-  // fetchDocs currently uses request-scoped module state, so versions are intentionally generated in sequence.
+  // Versions are generated in sequence to keep the GitHub API request burst small.
   for (const item of versions) {
     generated.set(item.version, await generateVersion({ ...item, source }))
   }
