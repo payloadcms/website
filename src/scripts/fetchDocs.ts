@@ -9,9 +9,9 @@ import type {
 } from '@root/collections/Docs/types'
 
 /* eslint-disable no-useless-escape */
+import matter from '@11ty/gray-matter'
 import { topicOrder } from '@root/collections/Docs/topicOrder'
 import fs from 'fs'
-import matter from 'gray-matter'
 import path from 'path'
 
 const githubAPI = 'https://api.github.com/repos/payloadcms/payload'
