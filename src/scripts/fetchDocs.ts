@@ -20,9 +20,67 @@ const headers = {
   Authorization: `token ${process.env.GITHUB_ACCESS_TOKEN}`,
 }
 
-let ref: ('2.x' | '3.x' | 'main') | ({} & string)
-let source: 'github' | 'local' = 'local'
-let version: ('v2' | 'v3' | 'v4') | ({} & string) = 'v3'
+type Ref = ('2.x' | '3.x' | 'main') | ({} & string)
+type Source = 'github' | 'local'
+type Version = ('v2' | 'v3' | 'v4') | ({} & string)
+
+// Passed explicitly so concurrent calls don't share state.
+type FetchContext = {
+  ref: Ref
+  source: Source
+  version: Version
+}
+
+const rejectJavaScriptFrontMatter = (): never => {
+  throw new Error('JavaScript front matter is not supported')
+}
+
+// Front matter is YAML or JSON only.
+const frontMatterOptions = {
+  engines: {
+    javascript: rejectJavaScriptFrontMatter,
+    js: rejectJavaScriptFrontMatter,
+  },
+}
+
+export function parseFrontMatter(raw: string): matter.GrayMatterFile<string> {
+  return matter(raw, frontMatterOptions)
+}
+
+const branchNamePattern = /^[\w.-]+(?:\/[\w.-]+)*$/
+
+// True only for the exact name of an existing branch on payloadcms/payload.
+export async function isPayloadBranch(branch: unknown): Promise<boolean> {
+  if (
+    typeof branch !== 'string' ||
+    branch.length === 0 ||
+    branch.length > 255 ||
+    branch.startsWith('refs/') ||
+    branch.includes('..') ||
+    !branchNamePattern.test(branch)
+  ) {
+    return false
+  }
+
+  try {
+    const encodedBranch = branch.split('/').map(encodeURIComponent).join('/')
+    const response = await fetch(`${githubAPI}/branches/${encodedBranch}`, {
+      headers: {
+        Accept: 'application/vnd.github+json',
+        Authorization: `token ${process.env.GITHUB_ACCESS_TOKEN}`,
+      },
+    })
+
+    if (!response.ok) {
+      return false
+    }
+
+    const data: { name?: unknown } = await response.json()
+    return data.name === branch
+  } catch (_e) {
+    return false
+  }
+}
 
 const decodeBase64 = (string: string) => {
   const buff = Buffer.from(string, 'base64')
@@ -71,7 +129,7 @@ function getHeadings(source: string): Heading[] {
   })
 }
 
-function getLocalDocsPath(): string {
+function getLocalDocsPath({ ref }: FetchContext): string {
   const nodeModuleDocsPath = path.join(process.cwd(), './node_modules/payload/docs')
   const docDirs = {
     v2: process.env.DOCS_DIR_V2 ? path.resolve(process.env.DOCS_DIR_V2) : nodeModuleDocsPath,
@@ -81,12 +139,19 @@ function getLocalDocsPath(): string {
   return docDirs?.[ref] || nodeModuleDocsPath
 }
 
-async function getFilenames({ topicSlug }): Promise<string[]> {
+async function getFilenames(
+  context: FetchContext,
+  { topicSlug }: { topicSlug: string },
+): Promise<string[]> {
+  const { ref, source } = context
   if (source === 'github') {
     try {
-      const docs = await fetch(`${githubAPI}/contents/docs/${topicSlug}?ref=${ref}`, {
-        headers,
-      }).then((res) => res.json())
+      const docs = await fetch(
+        `${githubAPI}/contents/docs/${topicSlug}?ref=${encodeURIComponent(ref)}`,
+        {
+          headers,
+        },
+      ).then((res) => res.json())
 
       if (docs && Array.isArray(docs)) {
         return docs.map((doc) => doc.name)
@@ -98,7 +163,7 @@ async function getFilenames({ topicSlug }): Promise<string[]> {
       return []
     }
   } else {
-    const filePath = path.join(getLocalDocsPath(), `./${topicSlug}`)
+    const filePath = path.join(getLocalDocsPath(context), `./${topicSlug}`)
     if (!fs.existsSync(filePath)) {
       return []
     }
@@ -106,10 +171,14 @@ async function getFilenames({ topicSlug }): Promise<string[]> {
   }
 }
 
-async function getDocMatter({ docFilename, topicSlug }) {
+async function getDocMatter(
+  context: FetchContext,
+  { docFilename, topicSlug }: { docFilename: string; topicSlug: string },
+) {
+  const { ref, source, version } = context
   if (source === 'github') {
     const response = await fetch(
-      `${githubAPI}/contents/docs/${topicSlug}/${docFilename}?ref=${ref}`,
+      `${githubAPI}/contents/docs/${topicSlug}/${docFilename}?ref=${encodeURIComponent(ref)}`,
       {
         headers,
       },
@@ -129,29 +198,35 @@ async function getDocMatter({ docFilename, topicSlug }) {
       )
     }
 
-    const parsedDoc = matter(decodeBase64(json.content))
+    const parsedDoc = parseFrontMatter(decodeBase64(json.content))
     parsedDoc.content = parsedDoc.content
       .replace(/\(\/docs\//g, '(../')
       .replace(/"\/docs\//g, '"../')
       .replace(/https:\/\/payloadcms.com\/docs\//g, '../')
     return parsedDoc
   } else {
-    const rawDoc = fs.readFileSync(`${getLocalDocsPath()}/${topicSlug}/${docFilename}`, 'utf8')
+    const rawDoc = fs.readFileSync(
+      `${getLocalDocsPath(context)}/${topicSlug}/${docFilename}`,
+      'utf8',
+    )
     if (rawDoc) {
-      return matter(rawDoc)
+      return parseFrontMatter(rawDoc)
     }
     return null
   }
 }
 
 export async function fetchDocs(args?: {
-  ref?: typeof ref
-  source?: typeof source
-  version?: typeof version
+  ref?: Ref
+  source?: Source
+  version?: Version
 }): Promise<TopicGroup[]> {
-  ref = args?.ref ?? '3.x'
-  source = args?.source ?? 'github'
-  version = args?.version ?? 'v3'
+  const context: FetchContext = {
+    ref: args?.ref ?? '3.x',
+    source: args?.source ?? 'github',
+    version: args?.version ?? 'v3',
+  }
+  const { version } = context
 
   const topics: TopicGroup[] = (
     await Promise.all(
@@ -163,7 +238,7 @@ export async function fetchDocs(args?: {
               topicsGroup
                 .map(async (key) => {
                   const topicSlug = key.toLowerCase()
-                  const filenames = await getFilenames({ topicSlug })
+                  const filenames = await getFilenames(context, { topicSlug })
 
                   if (filenames.length === 0) {
                     return null
@@ -173,7 +248,10 @@ export async function fetchDocs(args?: {
                     await Promise.all(
                       filenames
                         .map(async (docFilename) => {
-                          const docMatter = await getDocMatter({ docFilename, topicSlug })
+                          const docMatter = await getDocMatter(context, {
+                            docFilename,
+                            topicSlug,
+                          })
 
                           if (!docMatter) {
                             return null
@@ -214,15 +292,18 @@ export async function fetchDocs(args?: {
 
 export async function fetchSingleDoc(args: {
   docFilename: string
-  ref?: typeof ref
-  source?: typeof source
+  ref?: Ref
+  source?: Source
   topicGroupLabel: string
   topicSlug: string
-  version?: typeof version
+  version?: Version
 }): Promise<null | TopicGroup> {
-  ref = args?.ref ?? '3.x'
-  source = args?.source ?? 'github'
-  version = args?.version ?? 'v3'
+  const context: FetchContext = {
+    ref: args?.ref ?? '3.x',
+    source: args?.source ?? 'github',
+    version: args?.version ?? 'v3',
+  }
+  const { version } = context
 
   const topicGroupDefinition = topicOrder[version].find(
     (group) => group.groupLabel === args.topicGroupLabel,
@@ -242,7 +323,10 @@ export async function fetchSingleDoc(args: {
     ],
   }
 
-  const docMatter = await getDocMatter({ docFilename: args.docFilename, topicSlug: args.topicSlug })
+  const docMatter = await getDocMatter(context, {
+    docFilename: args.docFilename,
+    topicSlug: args.topicSlug,
+  })
 
   if (!docMatter) {
     return null

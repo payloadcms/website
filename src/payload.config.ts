@@ -105,10 +105,14 @@ const sendgridConfig = {
 
 export default buildConfig({
   admin: {
-    autoLogin: {
-      email: 'dev2@payloadcms.com',
-      password: 'test',
-    },
+    // Local development only.
+    autoLogin:
+      process.env.NODE_ENV === 'development'
+        ? {
+            email: 'dev2@payloadcms.com',
+            password: 'test',
+          }
+        : false,
     components: {
       afterNavLinks: ['@root/components/AfterNavActions'],
       beforeDashboard: ['@root/components/BeforeDashboard'],

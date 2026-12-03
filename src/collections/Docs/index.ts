@@ -12,11 +12,12 @@ import {
   sanitizeServerEditorConfig,
   type SerializedBlockNode,
 } from '@payloadcms/richtext-lexical'
-import { fetchSingleDoc } from '@root/scripts/fetchDocs'
+import { fetchSingleDoc, isPayloadBranch } from '@root/scripts/fetchDocs'
 import { topicGroupsToDocsData } from '@root/scripts/syncDocs'
 import { revalidatePath } from 'next/cache'
+import { APIError } from 'payload'
 
-import { isAdmin } from '../../access/isAdmin'
+import { isAdmin, isAdminUser } from '../../access/isAdmin'
 import {
   branchForVersion,
   docsBasePathForVersion,
@@ -235,9 +236,7 @@ export const Docs: CollectionConfig = {
         if (findMany) {
           return doc
         }
-        const queryParams = req.query
-
-        const queryBranch = req.query.branch as string | undefined
+        const queryBranch = req.query.branch
         if (!queryBranch || isDefaultBranch(queryBranch)) {
           return doc // No special branch - no need to request special data
         }
@@ -246,12 +245,17 @@ export const Docs: CollectionConfig = {
           return doc // Save operation - no need to request special data
         }
 
-        let branch: string = queryParams.branch as string
-        const version = isDocVersion(doc?.version) ? doc.version : 'v3'
-
-        if (!branch) {
-          branch = branchForVersion(version)
+        // Branch previews are admin-only.
+        if (!isAdminUser(req.user)) {
+          return doc
         }
+
+        if (!(await isPayloadBranch(queryBranch))) {
+          throw new APIError('Unknown docs branch', 400)
+        }
+
+        const branch = queryBranch as string
+        const version = isDocVersion(doc?.version) ? doc.version : 'v3'
 
         const topicGroup = await fetchSingleDoc({
           docFilename: doc.slug + '.mdx',
