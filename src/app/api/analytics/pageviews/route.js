@@ -1,6 +1,11 @@
+import { unauthorizedResponse } from '../../../../utilities/endpointAuth';
+import { isAdminRequest } from '../../../../utilities/routeHandlerAuth';
 import { NextResponse } from 'next/server';
 import { MOCK_ANALYTICS_METRICS } from '../mockData';
 export async function GET(request) {
+    if (!(await isAdminRequest(request.headers))) {
+        return unauthorizedResponse();
+    }
     try {
         const useDemoData = process.env.GA_USE_DEMO_DATA === 'true';
         if (useDemoData) {

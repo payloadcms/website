@@ -1,4 +1,6 @@
 import clearDuplicateThreads from '@root/scripts/clearDuplicateThreads'
+import { unauthorizedResponse } from '@root/utilities/endpointAuth'
+import { isAdminOrCronRequest } from '@root/utilities/routeHandlerAuth'
 import { NextResponse } from 'next/server'
 
 import fetchDiscord from '../../../../scripts/fetchDiscord'
@@ -8,7 +10,11 @@ import syncToAlgolia from '../../../../scripts/syncToAlgolia'
 export const maxDuration = 300 // 5 mins (max on vercel pro plan)
 export const dynamic = 'force-dynamic'
 
-export async function GET(): Promise<NextResponse> {
+export async function GET(request: Request): Promise<Response> {
+  if (!(await isAdminOrCronRequest(request.headers))) {
+    return unauthorizedResponse()
+  }
+
   const tasks = [
     { name: 'clearDuplicateThreads', fn: clearDuplicateThreads },
     { name: 'fetchDiscord', fn: fetchDiscord },
