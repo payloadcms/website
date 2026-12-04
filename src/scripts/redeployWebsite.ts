@@ -1,6 +1,13 @@
 import type { PayloadHandler } from 'payload'
 
+import { isAdminUser } from '@root/access/isAdmin'
+import { unauthorizedResponse } from '@root/utilities/endpointAuth'
+
 const redeployWebsite: PayloadHandler = async (req) => {
+  if (!isAdminUser(req.user)) {
+    return unauthorizedResponse()
+  }
+
   try {
     if (!process.env.VERCEL_REDEPLOY_URL) {
       // return res.status(400).json({ success: false, message: 'No Vercel redeploy URL found' })

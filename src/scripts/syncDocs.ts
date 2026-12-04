@@ -2,10 +2,12 @@ import type { TopicGroup } from '@root/collections/Docs/types'
 import type { PayloadHandler, PayloadRequest, RequiredDataFromCollectionSlug } from 'payload'
 
 import { sanitizeServerEditorConfig } from '@payloadcms/richtext-lexical'
+import { isAdminUser } from '@root/access/isAdmin'
 import { contentLexicalEditorFeatures } from '@root/collections/Docs'
 import { versionToBranch } from '@root/collections/Docs/branchForVersion'
 import { mdxToLexical } from '@root/collections/Docs/mdxToLexical'
 import { topicOrder } from '@root/collections/Docs/topicOrder'
+import { unauthorizedResponse } from '@root/utilities/endpointAuth'
 
 import { fetchDocs } from './fetchDocs'
 
@@ -201,6 +203,10 @@ export const syncDocs: PayloadHandler = async (req) => {
 }
 
 export const refreshMdxToLexical: PayloadHandler = async (req) => {
+  if (!isAdminUser(req.user)) {
+    return unauthorizedResponse()
+  }
+
   const { payload } = req
   try {
     const existingDocs = await payload.find({
